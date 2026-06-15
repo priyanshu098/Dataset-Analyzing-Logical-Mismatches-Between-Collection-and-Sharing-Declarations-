@@ -1,0 +1,46 @@
+%% =====================================================================
+%% Highlights — Computers & Security (Elsevier)
+%% Manuscript: Analyzing Logical Mismatches Between Collection and
+%%             Sharing Declarations in Android Data Safety Labels
+%%             Across App Categories
+%% Each bullet must not exceed 85 characters (Elsevier requirement).
+%% =====================================================================
+\documentclass[12pt]{article}
+
+\usepackage[top=3cm, bottom=3cm, left=3cm, right=3cm]{geometry}
+\usepackage{times}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{parskip}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries Highlights}
+\end{center}
+
+\bigskip
+
+\begin{itemize}[leftmargin=1.5em, itemsep=8pt, label=\textbullet]
+
+  \item Analysed DSS disclosures of 1,200 Android apps across six Play Store
+    categories.
+
+  \item 3.42\,\% of apps declare third-party data sharing while reporting
+    zero data collection.
+
+  \item Gaming shows the highest structural mismatch rate at 10.5\,\%;
+    Finance and Health \& Fitness show 0\,\%.
+
+  \item Chi-square test confirms the mismatch is category-dependent
+    ($\chi^2 = 53.76$, $p < 10^{-9}$, Cram\'{e}r's $V = 0.21$).
+
+  \item Threshold-free K-means ($k{=}3$) clustering validates the logical rule
+    without any percentile cut-off.
+
+\end{itemize}
+
+\end{document}

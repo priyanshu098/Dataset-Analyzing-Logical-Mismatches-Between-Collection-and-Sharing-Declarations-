@@ -1,0 +1,126 @@
+%% =====================================================================
+%% Cover Letter — Computers & Security (Elsevier)
+%% Manuscript: Analyzing Logical Mismatches Between Collection and
+%%             Sharing Declarations in Android Data Safety Labels
+%%             Across App Categories
+%% =====================================================================
+\documentclass[12pt]{article}
+
+\usepackage[top=2.5cm, bottom=2.5cm, left=3cm, right=3cm]{geometry}
+\usepackage{times}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\usepackage{parskip}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8pt}
+
+\begin{document}
+
+\hfill \textbf{Date:} June 16, 2026
+
+\vspace{6pt}
+
+\textbf{Title of Manuscript:}\\
+Analyzing Logical Mismatches Between Collection and Sharing Declarations in
+Android Data Safety Labels Across App Categories
+
+\vspace{4pt}
+\textbf{Corresponding Author:}\\
+Ashish Kumar Sahu, Maulana Azad National Institute of Technology Bhopal,
+Bhopal 462003, Madhya Pradesh, India\\
+\texttt{sahuashishcs@gmail.com}
+
+\textbf{Co-authors:}\\
+Priyanshu Dwivedi (\texttt{priyanshudwivedi422@gmail.com}),
+Shweta Bhandari (\texttt{prof.shwetabhandari@gmail.com})
+
+\textbf{Target Journal:} Computers \& Security (Elsevier)
+
+\vspace{6pt}\hrule\vspace{12pt}
+
+Respected Editor,
+
+We are pleased to submit the manuscript entitled \textbf{``Analyzing Logical
+Mismatches Between Collection and Sharing Declarations in Android Data Safety
+Labels Across App Categories''} for consideration for publication in
+\textit{Computers \& Security}. We confirm that this manuscript presents
+original work, has not been published previously, and is not currently under
+consideration for publication elsewhere. All authors have read and approved the
+final manuscript and agree to its submission.
+
+\textbf{Context and motivation.}\quad
+The Google Play Store's Data Safety Section (DSS), introduced in 2022,
+requires developers to self-report which personal data their applications
+collect and share with third parties. Despite its intent to promote
+transparency, empirical assessments have consistently shown that
+self-reported disclosures can diverge from observable application behaviour.
+Rather than comparing disclosures against an external reference---such as
+network traffic, privacy-policy text, or a cross-platform label---this study
+examines the \emph{internal logical structure} of the DSS schema itself. A
+dataset of 1,200 widely downloaded Android applications (200 per category)
+across six categories was assembled: Communication, Gaming, Shopping, Dating,
+Finance, and Health \& Fitness.
+
+\textbf{Core finding and method.}\quad
+A formal rule identifies applications that declare data sharing to third
+parties while simultaneously reporting zero data collection---a structural
+impossibility within the DSS data-flow model that is provable from the
+declaration alone, without runtime instrumentation or external ground truth.
+This mismatch occurs in 3.42\,\% of the dataset overall, peaking at 10.5\,\%
+in Gaming and reaching 0\,\% in Finance and Health \& Fitness. Rather than
+relying on an arbitrary percentile threshold, the classification is validated
+through unsupervised, per-category K-means clustering ($k{=}3$) applied to
+binary feature vectors of declared data types, yielding Low, Medium, and High
+privacy-exposure tiers in every category. A chi-square test confirms a
+statistically significant association between the mismatch and application
+category ($\chi^2 = 53.76$, $\mathrm{df}=5$, $p < 10^{-9}$;
+Cram\'{e}r's $V = 0.21$). Lightweight static SDK inspection using
+\texttt{apktool} decompilation and namespace matching associates the flagged
+Gaming applications with the presence of advertising and analytics SDKs
+documented to access device identifiers by default; a 60-application
+control-group audit establishes a 3.3\,\% baseline rate of undetected embedded
+trackers.
+
+\textbf{Fit with the journal scope.}\quad
+The manuscript addresses information security and privacy at the platform and
+ecosystem level---specifically, the structural reliability of machine-readable
+privacy disclosures on a globally dominant app marketplace. It offers a
+method that is complementary to, and does not depend on, dynamic analysis or
+API access. The findings are directly relevant to practitioners building
+compliance pipelines, to researchers studying privacy-label accuracy, and to
+regulators and platform administrators who must assess disclosure consistency
+at scale. These topics align well with the scope and readership of
+\textit{Computers \& Security}.
+
+\textbf{Novelty.}\quad
+To the best of our knowledge, this is the first study to (i)~apply formal
+logical rules to the internal structure of DSS disclosures as a
+self-contained consistency check; (ii)~validate that check through
+threshold-free, per-category unsupervised clustering rather than a
+hand-chosen cut-off; (iii)~separate the empirical findings into
+stakeholder-specific actionable recommendations for SDK vendors, the
+platform, and developers; and (iv)~do so across a six-category, 1,200-application
+dataset covering the regulatory, monetisation, and data-sensitivity extremes
+of the Google Play ecosystem.
+
+Thank you for your time and consideration. We look forward to the editorial
+decision.
+
+\vspace{18pt}
+Sincerely,\\[6pt]
+\textbf{Dr. Ashish Kumar Sahu} (Corresponding Author)\\
+Department of Computer Science \& Engineering\\
+Maulana Azad National Institute of Technology Bhopal\\
+Bhopal 462003, Madhya Pradesh, India\\
+\texttt{sahuashishcs@gmail.com}
+
+\vspace{8pt}
+On behalf of all authors:\\
+Priyanshu Dwivedi \quad|\quad
+Dr. Ashish Kumar Sahu \quad|\quad
+Dr. Shweta Bhandari
+
+\end{document}

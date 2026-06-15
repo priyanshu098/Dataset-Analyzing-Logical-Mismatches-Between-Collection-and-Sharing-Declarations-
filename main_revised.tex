@@ -1,0 +1,1397 @@
+%% =====================================================================
+%% Analyzing Logical Mismatches in Android Data Safety Labels
+%% Across App Categories — Computers & Security (Elsevier), single column
+%% Revised version (restructured): per-category K-means (k=3) validation
+%% =====================================================================
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[space]{grffile}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{tabularx}
+\usepackage{xurl}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{orcidlink}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc}
+\pgfdeclarelayer{background}
+\pgfsetlayers{background,main}
+\hypersetup{hidelinks}
+\def\UrlBreaks{\do\/\do-}
+
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.80}
+\setcounter{topnumber}{6}
+\setcounter{bottomnumber}{6}
+\setcounter{totalnumber}{12}
+
+\tikzset{
+ abox/.style={draw,thick,rectangle,rounded corners=2pt,
+ text width=58mm,minimum height=8mm,align=center,
+ font=\footnotesize,fill=white},
+ asm/.style={draw,thick,rectangle,rounded corners=2pt,
+ text width=42mm,minimum height=7mm,align=center,
+ font=\scriptsize,fill=white},
+ aphase/.style={draw,dashed,thick,rounded corners=3pt,inner sep=5pt,fill=gray!4},
+ aarr/.style={->,>=stealth,thick,line width=0.7pt},
+}
+
+\journal{Computers \& Security}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Analyzing Logical Mismatches Between Collection and Sharing
+ Declarations in Android Data Safety Labels Across App Categories}
+
+\author[manit]{Priyanshu Dwivedi\orcidlink{0009-0006-3951-0106}}
+\ead{priyanshudwivedi422@gmail.com}
+\author[manit]{Ashish Kumar Sahu\orcidlink{0000-0003-4731-961X}}
+\ead{sahuashishcs@gmail.com}
+\author[manit]{Shweta Bhandari\orcidlink{0000-0002-2701-9866}}
+\ead{prof.shwetabhandari@gmail.com}
+
+\affiliation[manit]{organization={Maulana Azad National Institute of Technology Bhopal},
+ city={Bhopal}, postcode={462003}, state={Madhya Pradesh}, country={India}}
+
+\begin{abstract}
+The Data Safety Section (DSS) on the Google Play Store is intended to inform
+users about how applications handle their personal data, yet the internal
+logical consistency of these self-reported disclosures varies substantially
+by application category. This paper presents an empirical analysis of the
+logical mismatch between declared data collection and declared data sharing
+across six categories---Communication, Gaming, Shopping, Dating, Finance, and
+Health \& Fitness---using a dataset of 1{,}200 highly downloaded Android
+applications (200 per category). Each disclosure is converted into a
+quantitative feature vector, and a formal rule isolates a structural logical
+impossibility: applications that declare data sharing to third parties while
+simultaneously reporting zero data collection. This mismatch occurs in
+3.42\,\% of the dataset overall, peaking at 10.5\,\% in Gaming and falling to
+0\,\% in Finance and Health \& Fitness. Rather than relying on an arbitrary
+percentile threshold, the classification is validated using unsupervised,
+per-category K-means clustering ($k{=}3$) applied independently to binary
+collected-feature and shared-feature vectors. The clustering reveals
+fine-grained Low, Medium, and High privacy-exposure subgroups within each
+category, and distance-based outlier scoring identifies the applications that
+deviate most strongly from their cluster centroid. Because rule-flagged
+mismatches disclose zero collection, they fall by construction into the lowest
+collected-feature tier in every category, providing threshold-free validation
+of the rule. A chi-square test of independence confirms that the mismatch is
+significantly associated with application category ($\chi^2 = 53.76$,
+$\mathrm{df}=5$, $p < 10^{-9}$; Cram\'er's $V = 0.21$). A lightweight static
+inspection using APK package-namespace analysis and SDK signature matching of
+flagged Gaming applications associates the mismatch with the presence of
+third-party advertising and analytics SDKs, and a control-group audit of 60
+applications declaring zero data handling yields a 3.3\,\% rate of undetected
+embedded trackers. The study proposes a threshold-free, category-aware
+auditing framework that is replicable without runtime instrumentation and
+remains applicable under restricted machine-readable DSS metadata access. The
+findings are reported as structural disclosure inconsistencies that warrant
+review; the analysis does not attribute them to any particular cause.
+\end{abstract}
+
+\begin{keyword}
+Android Privacy \sep Data Safety Section \sep Privacy Labels \sep
+Anomaly Detection \sep K-means Clustering \sep Statistical Validation \sep
+Transparency \sep Compliance
+\end{keyword}
+
+\end{frontmatter}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+% =====================================================================
+
+Mobile applications across all domains routinely gather user data to support
+and personalise their services. The nature of the data collected varies by
+application type: communication applications collect message content and
+contact information; shopping applications collect financial and identification
+information for transaction purposes; dating applications collect highly
+personal demographic and preference information; and gaming applications
+frequently embed advertising SDKs that track device identifiers and user
+activity~\cite{haddadi2024sdk}. As public awareness and statutory regulation of
+data collection have grown through GDPR in Europe~\cite{gdpr2016}, CCPA/CPRA
+in California~\cite{ccpa2018}, and India's DPDP Act~\cite{dpdpact2023}---major
+platforms have introduced ``privacy nutrition labels'' to promote
+transparency. Google introduced the Data Safety Section (DSS) in the Google
+Play Store in 2022 to provide a standardised framework for disclosing data
+collection, sharing, and security practices~\cite{google2022datasafety}. In
+principle, the DSS enables users to make informed download decisions and holds
+developers accountable; in practice, producing a consistent and accurate
+disclosure has proven difficult~\cite{acquisti2024economics,ASEW2024}.
+
+A substantial body of work has shown that gaps exist between what developers
+report and what their applications actually do. A Mozilla Foundation audit
+found that roughly 80\,\% of audited applications contained false or misleading
+Data Safety labels relative to their privacy policies~\cite{mozilla2023}.
+Khandelwal et al.~\cite{khandelwal2024unpacking} conducted one of the first
+large-scale evaluations of the DSS and documented a structural disconnect
+between how developers understand the section and how they complete it.
+Razaghpanah et al.~\cite{razaghpanah2024do} reported discrepancies between
+Data Safety forms and observed application behaviour for a majority of tested
+applications, and Huckvale et al.~\cite{huckvale2019assessment} found that many
+popular health applications did not disclose third-party sharing. Developer-facing
+studies reinforce this picture: surveys and interviews of Android developers
+report that many find the DSS labelling task confusing and are uncertain how to
+account for the behaviour of bundled third-party
+libraries~\cite{khandelwal2024unpacking,gardner2022helping,li2022developers}.
+
+A central methodological choice distinguishes this work from prior auditing
+efforts. Rather than comparing self-reported disclosures against external
+ground truth---privacy-policy text, network-traffic behaviour, or
+cross-platform label consistency---this study examines the \emph{internal
+logical structure} of the DSS schema itself. The primary mismatch under
+investigation, namely an application declaring data sharing to third parties
+while simultaneously reporting zero data collection, is a formal logical
+impossibility within the DSS data-flow model: data that is never collected
+cannot subsequently be shared. It is detectable without reference to any
+external behavioural evidence, policy document, or runtime instrumentation,
+which makes the methodology robust to platform-level data-access restrictions.
+
+Scope and claims are deliberately bounded. This study evaluates the logical
+relationship between the collection and sharing declarations; it does not
+attempt to certify the truthfulness of individual data-type entries, nor does
+it measure runtime behaviour. Detected mismatches are treated as structural
+disclosure inconsistencies warranting investigation. The analysis does not
+assert a cause for any individual mismatch and does not attribute it to
+developer intent.
+
+\subsection{Novel Contributions}
+\label{subsec:contrib}
+This study makes the following contributions:
+\begin{itemize}
+ \item \textbf{Cross-domain dataset analysis.} A dataset of 1{,}200 Android
+ application DSS disclosures (200 per category across six categories) is
+ analysed, providing a snapshot of collection and sharing declarations
+ spanning diverse regulatory and monetisation regimes.
+ \item \textbf{Feature-based logical mismatch detection.} A structured
+ procedure converts each semi-structured disclosure into a quantitative
+ feature vector and applies a formal rule that isolates the
+ ``shared-without-collected'' logical impossibility across all 1{,}200
+ applications.
+ \item \textbf{Threshold-free auditing framework via per-category clustering
+ ($k{=}3$).} A threshold-free, category-aware auditing framework is proposed
+ using unsupervised K-means clustering with three clusters, applied
+ independently to binary collected-feature and shared-feature vectors for
+ each category. The framework replaces any hand-chosen percentile cut-off,
+ reveals Low, Medium, and High privacy-exposure subgroups, and enables
+ distance-based outlier scoring to identify the most atypical individual
+ applications within each category. Because rule-flagged mismatches declare
+ zero collection, they fall by construction into the lowest collected-feature
+ tier, providing geometric validation of the rule. A chi-square test of
+ independence further establishes that the mismatch is significantly
+ associated with application category.
+ \item \textbf{Static SDK inspection and control-group audit.} A lightweight
+ static inspection using APK package-namespace analysis and SDK signature
+ matching associates Gaming mismatches with the presence of third-party
+ advertising and analytics SDKs, and a 60-application control-group audit
+ quantifies the rate of embedded trackers that the static stage does not
+ surface (3.3\,\%), establishing a baseline against which the flagged group
+ is compared.
+ \item \textbf{Stakeholder-oriented recommendations.} Concrete,
+ separable recommendations are formulated for the three parties that shape a
+ DSS disclosure---SDK vendors, the platform (Google Play), and application
+ developers---so that the structural mismatch can be prevented at its source.
+\end{itemize}
+
+Section~\ref{sec:lit} reviews related work and positions this study against it;
+Section~\ref{sec:methods} details the dataset, methodology, and per-category
+results; Section~\ref{sec:results} reports the cross-category analysis and key
+findings; and Section~\ref{sec:conclusion} concludes.
+
+% =====================================================================
+\section{Literature Review}
+\label{sec:lit}
+% =====================================================================
+
+\subsection{Discrepancies in Privacy Label Disclosures}
+\label{subsec:discrep}
+Privacy labels for mobile applications function analogously to nutrition labels
+for food: both aim to render complex practices accessible. Apple introduced iOS
+privacy labels in October 2020~\cite{apple2020privacy}, followed by Google's
+DSS for Android in 2022. Early evaluations of both systems revealed
+deficiencies. A 2021 Washington Post investigation found that a majority of
+examined iOS privacy labels contained inaccuracies~\cite{washingtonpost2021},
+and researchers subsequently developed automated methods to detect logical
+contradictions within privacy policies~\cite{li2023automated}. In the Android
+ecosystem, Khandelwal et al.~\cite{khandelwal2024unpacking} found that
+developers commonly miscategorise data types or omit information about actual
+collection. Automated auditing frameworks have become increasingly important:
+Spreitzer et al.~\cite{spreitzer2018scandroid} used side-channel analysis to
+identify data exposures, and Chen et al.~\cite{chen2024droidleak} applied deep
+learning to analyse privacy leaks.
+
+\subsection{Developer Compliance Challenges and Survey Evidence}
+\label{subsec:challenges}
+Developers face both practical and interpretive challenges in completing the
+DSS. Ambiguity in the definitions of ``collect'' and ``share'' produces
+inconsistent responses: it is non-trivial whether an analytics SDK that
+transmits data to a third-party server constitutes sharing or merely internal
+collection. Google's DSS definitions introduce a \emph{service-provider
+exemption}: data transferred to a processor acting exclusively on the
+developer's behalf---subject to terms that prohibit the processor from using
+the data for its own purposes---is not required to be labelled as
+sharing~\cite{google2022datasafety}. Advertising SDKs such as AdMob, Unity Ads,
+and Meta Audience Network typically operate as independent data controllers
+rather than processors, because they retain and use collected identifiers for
+cross-app profiling and ad targeting. Where SDK-driven transfers are recorded
+under the service-provider exemption, the resulting disclosure can be
+structurally inconsistent: the DSS may declare sharing (via the SDK) while
+declaring no independent collection, which is exactly the logical impossibility
+isolated by the rule in Equation~\ref{eq:rule}.
+
+Survey and interview studies of developers provide direct, self-reported
+evidence of these difficulties. Gardner et al.~\cite{gardner2022helping}
+worked with developers to design tooling for accurate labels and report that
+practitioners struggle to enumerate the data flows introduced by third-party
+code. Li et al.~\cite{li2022developers} interviewed and surveyed mobile
+developers about privacy practices and found limited awareness of what bundled
+libraries transmit. Khandelwal et al.~\cite{khandelwal2024unpacking} pair a
+large-scale measurement with a developer perspective and document the same
+uncertainty about how to map SDK behaviour onto DSS fields. Alomar et
+al.~\cite{alomar2025effect} found that even under COPPA, developers of
+child-directed applications frequently produced labels inconsistent with
+observed behaviour. Rodriguez et al.~\cite{rodriguez2025privacy} show that SDKs
+can collect personal data without the host application's knowledge, while
+Google's form nonetheless requires the publisher to report all such activity;
+where SDK behaviour is not accounted for, under-reporting
+results~\cite{meng2024assessing}. Frameworks such as
+MAPS~\cite{zimmeck2017automated} compare policies with source code, but
+inconsistencies persist, and ecosystem surveys~\cite{abusitta2021survey}
+confirm that third-party library analysis remains the principal bottleneck for
+accurate privacy assessment.
+
+\subsection{Regulatory Context and Recent Audits}
+\label{subsec:regulatory}
+Regulators have begun scrutinising whether app-store disclosures align with
+reality. In 2023, Ireland's Data Protection Commission fined WhatsApp for
+inadequate GDPR disclosure~\cite{dpcwhatsapp2023}, and in 2021 Norway's Data
+Protection Authority penalised Grindr for sharing location and persistent
+identifiers without proper consent~\cite{datatilsynetgrindr2021}. These actions
+demonstrate that inaccurate disclosures carry real consequences and underscore
+the need for automated compliance assessment in cross-border data
+transfers~\cite{guaman2023automated}. Comparative studies by Alqarni et
+al.~\cite{alqarni2023comparing} and Lin et al.~\cite{lin2024data} assessed
+consistency between Android and iOS labels, finding that divergent definitions
+across ecosystems cause user confusion, and usable-security research argues for
+simpler terminology to empower end users~\cite{deep2020understanding}.
+
+\subsection{Positioning and Contribution Relative to Prior Work}
+\label{subsec:positioning}
+Prior work portrays privacy labels as promising in intent yet undercut by
+self-reporting inaccuracies, developer confusion, and weak
+verification~\cite{mozilla2023,khandelwal2024unpacking,razaghpanah2024do}. Most
+existing audits establish inconsistency by comparing a disclosure against an
+\emph{external} reference---privacy-policy text~\cite{li2023automated,zimmeck2017automated},
+runtime network traffic~\cite{razaghpanah2024do,baalous2025detecting}, or the
+cross-platform iOS label~\cite{alqarni2023comparing,lin2024data}. Each external
+reference requires access that is increasingly restricted and is itself a
+potential source of error. This study contributes a complementary and
+self-contained angle: it detects a class of inconsistency that is provable from
+the \emph{internal} structure of the DSS schema alone, with no external ground
+truth. It further contributes (i)~a category-resolved measurement across six
+domains chosen to span the ecosystem's regulatory, monetisation, and
+sensitivity ranges; (ii)~a threshold-free statistical validation that removes
+the arbitrariness of percentile cut-offs used in earlier rule-based audits; and
+(iii)~a separation of responsibility across SDK vendors, the platform, and
+developers (Section~\ref{subsec:responsibility}), which prior audits largely
+leave implicit. This motivates the present quantitative, category-resolved
+analysis.
+
+% =====================================================================
+\section{Datasets and Methods}
+\label{sec:methods}
+% =====================================================================
+
+\subsection{Data Collection}
+\label{subsec:collection}
+Six datasets were assembled corresponding to distinct Google Play Store
+categories: Communication, Gaming, Shopping, Dating, Finance, and Health \&
+Fitness. In each category, the 200 most downloaded Android applications were
+selected, giving 1{,}200 applications in total. Selection prioritised
+popularity and category relevance; for example, the Communication set comprises
+widely used messaging, email, and social applications, while the Gaming set
+spans casual and multiplayer genres.
+
+\paragraph{Why six categories.}
+The six categories were chosen, rather than the full Play Store taxonomy,
+according to three explicit criteria that together cover the dimensions
+governing data-flow behaviour. \emph{(1) Regulatory diversity}: Finance and
+Health \& Fitness operate under stringent frameworks (PCI-DSS, GDPR Article 9,
+KYC/AML), whereas Gaming operates under minimal domain-specific regulation,
+spanning the regulatory spectrum. \emph{(2) Monetisation model}: Gaming and
+Shopping rely heavily on ad-tech ecosystems that drive third-party data flows,
+whereas Finance relies on service-fee models without advertising-SDK
+integration. \emph{(3) Data sensitivity}: Dating and Communication handle
+highly personal content, whereas Gaming handles primarily technical telemetry.
+Together these criteria span the ranges of regulatory intensity, monetisation
+behaviour, and data sensitivity present in the ecosystem. Categories such as
+Education, Productivity, and Entertainment were excluded because, at the
+present per-category sample size, they do not simultaneously occupy extreme
+positions on all three dimensions and would therefore add little discriminative
+power to the cross-domain comparison. Restricting the study to six
+fully characterised categories keeps the per-category sample at $n=200$, which
+is large enough for stable per-category clustering and for the chi-square test.
+
+\paragraph{Acquisition method.}
+The \texttt{google-play-scraper} library was used to query public Play Store
+listing metadata for each application. For every application, the tool returns
+the machine-readable Data Safety payload, from which three JSON arrays were
+retained, as summarised in Table~\ref{tab:schema}. No application binary,
+account credential, or user-specific datum was accessed at this stage; the
+collection relies solely on the publicly published label.
+
+\begin{table}[hbt!]
+ \centering
+ \caption{JSON metadata schema extracted via the Play Store listing API.}
+ \label{tab:schema}
+ \begin{tabular}{@{}ll@{}}
+ \toprule
+ \textbf{JSON Array} & \textbf{Data Points Extracted} \\ \midrule
+ \texttt{collectedData} & Data type, purpose, and whether collection is optional. \\
+ \texttt{sharedData} & Data type, purpose, and whether sharing is optional. \\
+ \texttt{securityPractices} & Flags for transit encryption and data deletion. \\ \bottomrule
+ \end{tabular}
+\end{table}
+
+\begin{figure*}[tp!]
+ \centering
+ \begin{subfigure}[b]{0.33\textwidth}
+ \includegraphics[width=\textwidth]{figures/fig_dss_shared.png}
+ \caption{Data shared by a communication application.}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.31\textwidth}
+ \includegraphics[width=\textwidth]{figures/fig_dss_meta.png}
+ \caption{Application metadata.}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.31\textwidth}
+ \includegraphics[width=\textwidth]{figures/fig_dss_security.png}
+ \caption{Security practices.}
+ \end{subfigure}
+ \caption{Screenshots from Google Play's Data Safety Section for a
+ communication application, illustrating the three self-declared components
+ extracted in this study.}
+ \label{fig:dss}
+\end{figure*}
+
+Each application's disclosure provides: a list of collected data types
+categorised by Google's predefined taxonomy (e.g., \emph{Location} with
+sub-types ``Approximate location'' or ``Precise location''; \emph{Personal
+info} such as ``Name'' or ``Email address''); a list of shared data types using
+the same taxonomy, where sharing denotes transfer to a third party's servers;
+and yes/no declarations on whether data is encrypted in transit and whether
+users can request deletion. Figure~\ref{fig:dss} shows a representative example.
+
+\subsection{Methodology Overview}
+\label{subsec:overview}
+The analytical pipeline (Figure~\ref{fig:arch}) proceeds in four phases.
+Phase~1 performs structured profiling: categorical parsing and binary feature
+vectorisation. Phase~2 applies unsupervised, per-category K-means clustering
+($k{=}3$) to the binary feature vectors as a threshold-free statistical
+characterisation, projecting each category onto two principal components and
+scoring distance-based outliers. Phase~3 applies rule-based detection across all
+1{,}200 applications, followed by cross-category comparison and a chi-square
+test of independence. Phase~4 performs lightweight static SDK inspection on both
+the flagged applications and a randomly sampled control group. Throughout,
+``mismatch'' denotes a disclosure that is logically inconsistent or highly
+atypical relative to category norms; it indicates a disclosure that warrants
+review and is not, in itself, evidence of misconduct.
+
+\begin{figure*}[tp!]
+\centering
+\resizebox{0.74\textwidth}{!}{%
+\begin{tikzpicture}[node distance=4mm and 6mm]
+
+\node[abox] (api) {Google Play Store API\\(1{,}200 Apps, 6 Categories)};
+\node[abox,below=of api] (scr) {Automated Metadata Extraction\\(\texttt{google-play-scraper})};
+\node[abox,below=of scr] (json) {Raw JSON Metadata\\(\texttt{collectedData}, \texttt{sharedData}, \texttt{securityPractices})};
+\begin{pgfonlayer}{background}
+\node[aphase,fit=(api)(scr)(json),
+ label={[font=\footnotesize\bfseries]above:Data Collection \& Ingestion}] (p0){};
+\end{pgfonlayer}
+
+\node[abox,below=8mm of json] (parse) {Categorical Parsing \& Taxonomy Mapping};
+\node[abox,below=of parse] (bfv) {Binary Feature Vectorisation\\($N_{\text{collect}}$, $N_{\text{share}}$, $F_{\text{enc}}$, $F_{\text{del}}$)};
+\begin{pgfonlayer}{background}
+\node[aphase,fit=(parse)(bfv),
+ label={[font=\footnotesize\bfseries]above:Phase 1: Data Structuring \& Profiling}] (p1){};
+\end{pgfonlayer}
+
+\node[abox,below=8mm of bfv] (km3) {Per-category K-means ($k{=}3$)\\on Binary Feature Vectors (PCA)};
+\node[abox,below=of km3] (val) {Cluster--Mismatch Cross-Validation\\\& Chi-square Test of Independence};
+\begin{pgfonlayer}{background}
+\node[aphase,fit=(km3)(val),
+ label={[font=\footnotesize\bfseries]above:Phase 2: Statistical Validation}] (p2){};
+\end{pgfonlayer}
+
+\node[abox,below=8mm of val] (rule) {Logical Disclosure Rule Evaluation\\(Eq.~\ref{eq:rule})};
+\node[asm,below left=8mm and 2mm of rule] (an) {Only Shared,\\No Collected\\(Mismatch)};
+\node[asm,below right=8mm and 2mm of rule] (ct) {Neither Collected\\Nor Shared\\(Control Group)};
+\begin{pgfonlayer}{background}
+\node[aphase,fit=(rule)(an)(ct),
+ label={[font=\footnotesize\bfseries]above:Phase 3: Rule-Based Mismatch Detection}] (p3){};
+\end{pgfonlayer}
+
+\node[abox,below=15mm of rule] (apk) {APK Package Name Extraction\\\& SDK Namespace Matching};
+\node[abox,below=of apk] (sdk) {Static SDK Signature Matching\\(AdMob, Unity Ads, Firebase, \ldots)\\via \texttt{apktool} Decompilation};
+\node[asm,below left=of sdk] (av) {Flagged-Group Inspection\\(Embedded SDKs)};
+\node[asm,below right=of sdk] (fn) {Control-Group Audit\\(Dormant Trackers)};
+\begin{pgfonlayer}{background}
+\node[aphase,fit=(apk)(sdk)(av)(fn),
+ label={[font=\footnotesize\bfseries]above:Phase 4: Static SDK Inspection}] (p4){};
+\end{pgfonlayer}
+
+\draw[aarr](api)--(scr); \draw[aarr](scr)--(json); \draw[aarr](json)--(parse);
+\draw[aarr](parse)--(bfv); \draw[aarr](bfv)--(km3); \draw[aarr](km3)--(val);
+\draw[aarr](val)--(rule);
+\draw[aarr](rule.south west)--(an.north);
+\draw[aarr](rule.south east)--(ct.north);
+\draw[aarr](an.south)--++(0,-4mm)-|(apk.north west);
+\draw[aarr](ct.south)--++(0,-4mm)-|(apk.north east);
+\draw[aarr](apk)--(sdk);
+\draw[aarr](sdk.south west)--(av.north);
+\draw[aarr](sdk.south east)--(fn.north);
+\end{tikzpicture}}
+\caption{System architecture and methodology pipeline. The workflow proceeds
+ from automated ingestion and JSON structuring (Phase~1), through per-category
+ K-means ($k{=}3$) statistical validation (Phase~2), to rule-based
+ logical-mismatch detection (Phase~3), and finally to lightweight static SDK
+ inspection---using \texttt{apktool} decompilation and SDK namespace matching
+ against a curated list of 47 known advertising and analytics SDK
+ signatures---applied to both the flagged applications and a randomly sampled
+ control group (Phase~4).}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Defining and Identifying Anomalous Data Practices}
+\label{subsec:anomalies}
+The approach is inspired by prior work contrasting declared and actual
+collection~\cite{baalous2025detecting,razaghpanah2024do}. Each application is
+assigned to exactly one of four mutually exclusive groups based on the presence
+of entries in the \texttt{collectedData} and \texttt{sharedData} arrays. The
+four groups partition the dataset completely, so the framework characterises
+every application rather than only the flagged minority:
+\begin{itemize}
+ \item \textbf{Both Collected \& Shared} ($N_{\text{collect}}>0 \wedge
+ N_{\text{share}}>0$): declares both collection and sharing. This is the
+ expected configuration for an application that monetises or integrates
+ third-party services; it is internally consistent and is not flagged.
+ \item \textbf{Only Collected (No Shared)} ($N_{\text{collect}}>0 \wedge
+ N_{\text{share}}=0$): declares collection but no onward sharing. Internally
+ consistent; treated as the conservative-disclosure baseline within a
+ category.
+ \item \textbf{Neither Collected Nor Shared} ($N_{\text{collect}}=0 \wedge
+ N_{\text{share}}=0$): declares neither. Internally consistent as a
+ declaration, but used as the \emph{control group} for the static SDK
+ audit, because an application that embeds a tracking SDK yet declares
+ nothing is the dual case to the primary mismatch.
+ \item \textbf{Only Shared (No Collected)} ($N_{\text{share}}>0 \wedge
+ N_{\text{collect}}=0$): declares sharing but no collection. This is the
+ primary mismatch: data cannot be shared with third parties that was never
+ collected, a formal impossibility in the DSS data-flow model. A subset of
+ such cases is consistent with application of Google's service-provider
+ exemption, as discussed in Section~\ref{subsec:challenges}.
+\end{itemize}
+Both the ``Neither'' and ``Only Collected'' groups are thus given an explicit
+role: the former anchors the false-negative audit of Phase~4, and the latter
+provides the within-category conservative baseline against which the
+clustering tiers in Section~\ref{subsec:percat} are read.
+
+\subsection{Feature Engineering}
+\label{subsec:features}
+Each disclosure is translated into a quantitative feature vector. The features
+are defined as follows.
+\begin{itemize}
+ \item $N_{\text{collect}}$: the number of \emph{distinct} data types declared
+ in \texttt{collectedData}. Distinct types are counted at the taxonomy-type
+ level (e.g., the WhatsApp listing declaring ``User payment info'' and
+ ``Purchase history'' contributes a single \emph{Financial info} type). In
+ this dataset $N_{\text{collect}}$ ranges from 0 to 37.
+ \item $N_{\text{share}}$: the number of distinct data types declared in
+ \texttt{sharedData}, counted identically. In this dataset $N_{\text{share}}$
+ ranges from 0 to 22.
+ \item Binary collected-feature vector $\mathbf{c}\in\{0,1\}^{d_c}$: one
+ dimension per distinct data type appearing anywhere in \texttt{collectedData}
+ across the category, with $\mathbf{c}_j=1$ if the application declares
+ collection of type $j$. The dimensionality $d_c$ is category-specific
+ (Table~\ref{tab:km3summary}).
+ \item Binary shared-feature vector $\mathbf{s}\in\{0,1\}^{d_s}$: defined
+ analogously over \texttt{sharedData}.
+ \item $F_{\text{encrypt}}\in\{0,1\}$: $1$ if the application reports
+ encryption in transit, $0$ otherwise.
+ \item $F_{\text{delete}}\in\{0,1\}$: $1$ if the application reports support
+ for user-requested deletion, $0$ otherwise.
+\end{itemize}
+The count features $N_{\text{collect}}$ and $N_{\text{share}}$ drive the formal
+rule, while the binary vectors $\mathbf{c}$ and $\mathbf{s}$ drive the
+clustering. The primary logical inconsistency is flagged by the formal rule
+\begin{equation}
+ (N_{\text{share}} > 0)\ \wedge\ (N_{\text{collect}} = 0)
+ \ \Longrightarrow\ \text{Flag as Mismatch}.
+ \label{eq:rule}
+\end{equation}
+As a worked example, a casual game whose listing populates \texttt{sharedData}
+with ``Device or other IDs'' but leaves \texttt{collectedData} empty yields
+$N_{\text{share}}=1$, $N_{\text{collect}}=0$, and is flagged; a finance
+application declaring ten collected types and three shared types yields
+$N_{\text{collect}}=10$, $N_{\text{share}}=3$, satisfies $N_{\text{share}}\le
+N_{\text{collect}}$, and is not flagged. The companion subset check
+$\texttt{sharedData}\subseteq\texttt{collectedData}$ is a stricter,
+type-resolved form of the same logic and is recommended to developers in
+Section~\ref{subsec:responsibility}.
+
+\subsection{Statistical Validation Without Arbitrary Thresholds}
+\label{subsec:validation}
+A potential objection to rule-based flagging is that the boundary defining
+``atypical'' disclosure could be arbitrary. To remove any dependence on a
+hand-chosen percentile cut-off, the rule outcome is validated against an
+unsupervised clustering procedure applied to the same feature space, together
+with a chi-square test of category dependence.
+
+\paragraph{Per-category K-means clustering ($k{=}3$).}
+A fine-grained clustering analysis is conducted independently for each category
+using $k{=}3$ clusters. Two separate clustering passes are run per category: one
+on the binary collected-feature vectors $\mathbf{c}$ and one on the binary
+shared-feature vectors $\mathbf{s}$. The feature-space dimensionality ranges
+from 19 (Gaming shared) to 110 (Finance collected), reflecting category-specific
+disclosure diversity. Within each pass, cluster centroids are projected onto two
+principal components (PCA) for visualisation, and clusters are labelled Low,
+Medium, and High in ascending order of their mean data-type count; this dynamic
+labelling avoids any fixed numeric threshold. A distance-based outlier score is
+computed for each application as its Euclidean distance from its assigned cluster
+centroid in the full binary feature space; applications exceeding the category
+mean plus 1.7 standard deviations are flagged as distance outliers. Because
+rule-flagged mismatches disclose zero collection, their collected-feature vector
+is the zero vector and they necessarily fall into the lowest-mean (Low)
+collected-feature cluster, so the clustering provides a geometric, threshold-free
+confirmation of the rule while simultaneously surfacing the most structurally
+extreme applications irrespective of the rule. Grouped bar charts
+(Figure~\ref{fig:km3bars}) summarise the cluster sizes and mean data-type counts
+across all six categories for both feature dimensions.
+
+\paragraph{Why clustering rather than static-analysis scoring for validation.}
+An alternative validation route would score each application by static analysis
+of its code and treat the static signal as ground truth. That route is not used
+for validation here, for two reasons. First, the rule of
+Equation~\ref{eq:rule} is a property of the \emph{declaration} and is best
+validated against the declaration's own geometry, which is what the clustering
+provides without any external label. Second, static code analysis is known to
+carry a non-trivial false-positive rate---a library namespace may be present in
+the package yet never invoked at runtime---so a static score is a weaker oracle
+than the deterministic logical rule it would be asked to confirm. The static
+inspection of Phase~4 is therefore used as \emph{corroborating evidence} about
+the presence of SDKs in flagged applications, not as the validator of the rule;
+the validator is the unsupervised clustering, whose Low-tier placement of every
+flagged application is exact by construction.
+
+\paragraph{Chi-square test of independence.}
+To test whether the mismatch depends on application category, a $6\times2$
+contingency table (category $\times$ mismatch/non-mismatch) is evaluated using
+Pearson's chi-square test, with Cram\'er's $V$ reported as the effect size. This
+quantifies the category dependence that the descriptive rates suggest.
+
+\subsection{Static SDK Inspection: Library Flow and Obfuscation}
+\label{subsec:forensic}
+To characterise the flagged applications, lightweight static inspection was
+performed using \texttt{apktool} (v2.9) to decompile each flagged APK, followed
+by automated string matching of package namespaces against a curated reference
+list of 47 known third-party advertising and analytics SDK signatures.
+
+\paragraph{How an SDK appears in an APK.}
+An Android application package (APK) bundles the developer's own code together
+with every third-party library it depends on. After unpacking, each library
+occupies a distinct Java/Kotlin package namespace inside the decompiled
+\texttt{smali}/\texttt{classes} tree---for example,
+\texttt{com.google.android.gms.ads} for AdMob, \texttt{com.unity3d.ads} for
+Unity Ads, \texttt{com.google.firebase} for Firebase Analytics,
+\texttt{com.applovin} for AppLovin, and \texttt{com.facebook.ads} for Meta
+Audience Network. The inspection scans the decompiled namespace tree for these
+signature strings; a match indicates that the corresponding SDK is \emph{linked}
+into the application. The data such an SDK can access follows from its
+documented behaviour: Unity's policy states that device identifiers, including
+the advertising ID, are logged automatically on SDK access~\cite{unity_ads_privacy},
+and Firebase documentation states that installation identifiers are collected
+on SDK initialisation~\cite{firebase_privacy}. An application that links such an
+SDK while its DSS declares ``No Data Collected'' therefore presents a structural
+disclosure inconsistency at the level of capability.
+
+\paragraph{Obfuscation and how it is handled.}
+Namespace matching depends on package names being readable. Build-time tools
+such as ProGuard and R8 can \emph{obfuscate} an application by renaming packages
+and classes to short, meaningless identifiers, which can rename an SDK's
+namespace and defeat a literal string match. This is a known limitation of any
+namespace-based scan and a recognised source of \emph{false negatives}: an SDK
+that is present but renamed is simply not seen. Two measures bound the effect in
+this study rather than claiming to resolve obfuscation in general. First, many
+advertising SDKs ship with \texttt{keep} rules that preserve their public entry
+points, so their root namespace frequently survives obfuscation and remains
+matchable. Second, and more importantly, the control-group audit
+(Section~\ref{subsec:overview}, Phase~4) directly measures the residual
+false-negative rate: by re-running the same scan on applications that declare
+neither collection nor sharing, the audit quantifies how often an embedded
+tracker escapes detection (reported in Section~\ref{subsec:findings}). The
+study does not attribute any obfuscation to intent; it treats obfuscation purely
+as a detectability constraint and reports the measured miss rate so that readers
+can calibrate the static signal accordingly.
+
+\paragraph{Inspection of the flagged Gaming group.}
+Static inspection found that 19 of the 21 flagged Gaming applications linked
+Unity Ads or AdMob SDKs. Consistent with the bounded scope of this study,
+static presence establishes \emph{capability}---the SDK is linked and is
+documented to access identifiers---rather than confirmed runtime transmission.
+The static step is therefore reported as corroborating evidence, not as proof
+of data exfiltration.
+
+\subsection{Per-Category Analysis and Results}
+\label{subsec:percat}
+Across the 1{,}200 applications, 41 (3.42\,\%) exhibit the ``Only Shared (No
+Collected)'' logical mismatch. Table~\ref{tab:dist} reports the full four-way
+distribution by category, and Figure~\ref{fig:allcat} visualises it; the mismatch
+rate is isolated against the overall mean in Figure~\ref{fig:anomrate}. The rate
+is strongly category-dependent: Gaming exhibits the highest rate (10.5\,\%),
+Communication the second highest (6.5\,\%), while Finance and Health \& Fitness
+exhibit none. Each category is examined in turn in
+Sections~\ref{subsubsec:comm}--\ref{subsubsec:health}, with the clustering
+validation of Table~\ref{tab:km3summary} and Figures~\ref{fig:pca_collected}--\ref{fig:km3bars}
+reported alongside the category to which it pertains.
+
+\begin{table}[hbt!]
+ \centering
+ \caption{Distribution of applications by data-handling category
+ (percentages; $n=200$ per category).}
+ \label{tab:dist}
+ \begin{tabular}{@{}lcccc@{}}
+ \toprule
+ \textbf{Category} & \textbf{Both} & \textbf{Only Collected}
+ & \textbf{Only Shared} & \textbf{Neither} \\ \midrule
+ Communication & 44.0 & 33.5 & \textbf{6.5} & 16.0 \\
+ Gaming & 68.5 & 11.5 & \textbf{10.5} & 9.5 \\
+ Shopping & 64.0 & 29.0 & \textbf{2.0} & 5.0 \\
+ Dating & 58.0 & 29.0 & \textbf{1.5} & 11.5 \\
+ Finance & 38.0 & 33.5 & \textbf{0.0} & 28.5 \\
+ Health \& Fitness & 38.5 & 50.0 & \textbf{0.0} & 11.5 \\ \bottomrule
+ \end{tabular}
+\end{table}
+
+\begin{figure}[hbt!]
+ \centering
+ \includegraphics[width=0.95\linewidth]{figures/fig_allcat_dist.png}
+ \caption{Four-way data-handling distribution across all six categories
+ (percentage of applications). The ``Only Shared'' segment is the primary
+ logical-mismatch class.}
+ \label{fig:allcat}
+\end{figure}
+
+\begin{figure}[hbt!]
+ \centering
+ \includegraphics[width=0.92\linewidth]{figures/fig_anom_rate.png}
+ \caption{``Only Shared (No Collected)'' mismatch rate by category. Gaming
+ (highlighted) is the highest at 10.5\,\%; the dashed line marks the overall
+ mean of 3.42\,\%.}
+ \label{fig:anomrate}
+\end{figure}
+
+\begin{table}[hbt!]
+ \centering
+ \small
+ \caption{Per-category K-means ($k{=}3$) summary: cluster sizes, feature-space
+ dimensionality, logical mismatch counts, and distance-outlier counts.}
+ \label{tab:km3summary}
+ \begin{tabular}{@{}lcccccc@{}}
+ \toprule
+ \textbf{Category} & \textbf{Apps} & \textbf{Coll.\ Feat.} &
+ \textbf{Shar.\ Feat.} & \textbf{Logical} & \textbf{Dist.\ Out.} &
+ \textbf{Dist.\ Out.} \\
+ & & & & \textbf{Mismatch} & \textbf{(Coll.)} & \textbf{(Shar.)} \\ \midrule
+ Communication & 200 & 38 & 30 & 13 & 1 & 9 \\
+ Gaming & 200 & 27 & 19 & 21 & 7 & 9 \\
+ Shopping & 200 & 38 & 35 & 4 & 7 & 5 \\
+ Dating & 200 & 35 & 32 & 3 & 0 & 14 \\
+ Finance & 200 & 110 & 81 & 0 & 1 & 21 \\
+ Health \& Fitness & 200 & 97 & 63 & 0 & 5 & 19 \\ \bottomrule
+ \end{tabular}
+\end{table}
+
+\paragraph{Validation of the logical rule.}
+In each of the four categories where logical mismatches occur, every flagged
+application falls within the lowest collected-feature cluster, as required by
+construction: Communication (13/13), Gaming (21/21), Shopping (4/4), and Dating
+(3/3). This provides threshold-free, geometric confirmation that the rule-based
+mismatches form a structurally distinct subpopulation, without recourse to any
+hand-chosen percentile boundary.
+
+\subsubsection{Communication Applications}
+\label{subsubsec:comm}
+Of the 200 communication applications, 88 (44.0\,\%) are ``Both Collected \&
+Shared'', 67 (33.5\,\%) ``Only Collected'', and 32 (16.0\,\%) ``Neither''
+(Figure~\ref{fig:comm}). The notable group is the 13 applications (6.5\,\%) in
+``Only Shared''. Manual review of these 13 found that 11 linked third-party
+analytics SDKs (e.g., Google Analytics, Firebase) documented to transmit device
+identifiers, consistent with the mismatch arising from SDK-driven flows that the
+DSS does not record under collection. The collected-feature clustering
+(Figure~\ref{fig:pca_collected}) partitions the 200 apps into Low ($n=80$,
+$\bar{N}_{\text{collect}}=1.2$), Medium ($n=68$,
+$\bar{N}_{\text{collect}}=7.5$), and High ($n=52$,
+$\bar{N}_{\text{collect}}=17.7$). The single collected-feature distance outlier
+(\texttt{com.facebook.orca}) exceeds 37 distinct collected data types, reflecting
+the extensive data infrastructure of a major social platform. On the shared
+side (Figure~\ref{fig:pca_shared}), the High cluster contains only 14
+applications ($\bar{N}_{\text{share}}=9.0$) against a dominant Low cluster of
+137 apps, indicating that extensive third-party sharing is concentrated in a
+small minority; nine shared-feature distance outliers include
+\texttt{bid.shiz.rubikagram} and \texttt{com.enflick.android.TextNow}
+(13 shared types each).
+
+\begin{figure}[hbt!]
+ \centering
+ \includegraphics[width=0.92\linewidth]{figures/fig_comm_dist.png}
+ \caption{Distribution of Communication applications by data-handling
+ category. The bold-bordered bar marks the 13 applications (6.5\,\%)
+ exhibiting the ``Only Shared (No Collected)'' mismatch.}
+ \label{fig:comm}
+\end{figure}
+
+\subsubsection{Gaming Applications}
+\label{subsubsec:gaming}
+Gaming shows the highest ``Both Collected \& Shared'' proportion (137
+applications, 68.5\,\%), consistent with monetisation-driven SDK integration
+(Figure~\ref{fig:gaming}). The ``Only Shared'' category contains 21
+applications (10.5\,\%), the highest mismatch rate among all categories. Static
+inspection confirmed that 19 of the 21 linked Unity Ads or AdMob, which are
+documented to access device identifiers and coarse location by default;
+Table~\ref{tab:forensic} lists representative cases. In the collected-feature
+clustering, the High cluster ($n=35$, $\bar{N}_{\text{collect}}=11.1$) is
+relatively modest, reflecting these applications' reliance on advertising-SDK
+integration rather than direct personal-data collection; seven distance outliers
+include \texttt{com.nianticlabs.pokemongo} (15 types) and \texttt{com.pixonic.wwr}
+(16 types), which handle GPS and device data for gameplay. The shared-feature
+clustering yields an unusually large High cluster ($n=68$,
+$\bar{N}_{\text{share}}=6.25$), the highest High-cluster size across all
+categories, consistent with the pervasive advertising-SDK ecosystem; nine
+shared-feature outliers surface \texttt{com.moonactive.coinmaster} (10 shared
+types) and \texttt{com.rimashev.nextbots.sandbox} (11 shared types).
+
+\begin{figure}[hbt!]
+ \centering
+ \includegraphics[width=0.92\linewidth]{figures/fig_gaming_dist.png}
+ \caption{Distribution of Gaming applications. The bold-bordered bar marks the
+ 21 applications (10.5\,\%) exhibiting the ``Only Shared (No Collected)''
+ mismatch---the highest rate across all categories.}
+ \label{fig:gaming}
+\end{figure}
+
+\begin{table}[hbt!]
+ \centering
+ \small
+ \caption{Static SDK inspection of representative flagged Gaming
+ applications (identifiers anonymised). The SDK evidence indicates linked
+ libraries with documented identifier access, i.e.\ capability, not confirmed
+ runtime transmission.}
+ \label{tab:forensic}
+ \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X
+ >{\raggedright\arraybackslash}X@{}}
+ \toprule
+ \textbf{App (Anonymised)} & \textbf{DSS Claim} & \textbf{Linked SDK (namespace)} \\
+ \midrule
+ Casual Puzzle (10M+) & No Data Collected &
+ \texttt{com.unity3d.ads}, \texttt{com.google.android.gms.ads} \\
+ Arcade Action (5M+) & No Data Collected &
+ \texttt{com.applovin}, \texttt{com.facebook.ads} \\
+ Multiplayer Strategy (1M+) & No Data Collected &
+ \texttt{com.ironsource.mediationsdk}, \texttt{com.mbridge.msdk} \\
+ \bottomrule
+ \end{tabularx}
+\end{table}
+
+\subsubsection{Shopping Applications}
+\label{subsubsec:shopping}
+Shopping comprises 128 ``Both'' (64.0\,\%) and 58 ``Only Collected''
+(29.0\,\%), with only 4 mismatches (2.0\,\%); manual review found these to be
+smaller regional platforms whose policies stated collection for order
+fulfilment. The collected-feature clustering shows the most prominent High
+cluster ($n=68$, $\bar{N}_{\text{collect}}=18.0$), consistent with e-commerce
+platforms requiring financial and identity information for transactions; seven
+distance outliers include \texttt{com.ebay.mobile} (28 types) and
+\texttt{com.infoscout.receipthog} (21 types). The shared-feature pass shows a
+large Low cluster (109 apps) and a compact High cluster
+(55 apps, $\bar{N}_{\text{share}}=13.8$)---the highest High-cluster mean for
+shared features across all categories; five outliers include
+\texttt{com.thehomedepot} (22 shared types) and \texttt{com.afterpaymobile.us}
+(20 shared types), reflecting extensive third-party payment and analytics
+integration.
+
+\subsubsection{Dating Applications}
+\label{subsubsec:dating}
+Dating comprises 116 ``Both'' (58.0\,\%) with only 3 mismatches (1.5\,\%),
+consistent with the heightened scrutiny of a sector subject to enforcement
+actions such as the Grindr fine~\cite{datatilsynetgrindr2021}. The
+collected-feature clustering assigns the largest proportion to the High cluster
+($n=90$, $\bar{N}_{\text{collect}}=18.2$)---the highest High-cluster mean among
+all categories---and produces zero collected-feature distance outliers,
+suggesting relatively uniform disclosure within each tier. The shared-feature
+pass produces the largest number of shared-feature distance outliers (14),
+consistent with dating platforms' reliance on recommendation, advertising, and
+analytics SDKs; \texttt{com.bumble.app}, \texttt{com.badoo.mobile}, and
+\texttt{com.hotornot.app} each share 12 data types and appear among the outliers
+(High cluster: $n=35$, $\bar{N}_{\text{share}}=11.3$).
+
+\subsubsection{Finance Applications}
+\label{subsubsec:finance}
+Finance exhibits no mismatches and the highest ``Neither'' proportion
+(28.5\,\%), consistent with a service-fee revenue model that does not depend on
+advertising networks. Despite the widest feature space (110 collected
+features), the collected-feature clustering produces only one distance outlier
+(\texttt{com.hdfcbank.payzapp}), indicating tight within-tier clustering
+consistent with regulatory standardisation of disclosure in the sector (High
+cluster: $n=53$, $\bar{N}_{\text{collect}}=11.5$). Notably, the shared-feature
+pass generates 21 distance outliers---the highest count across all categories
+and feature dimensions---despite zero logical mismatches;
+\texttt{money.super.payments} (14 shared types) and \texttt{com.fivepaisa.trade}
+(13 shared types) sit far from the High-cluster centroid (High: $n=26$,
+$\bar{N}_{\text{share}}=8.2$), indicating a distinct high-disclosure subgroup
+within an otherwise conservative category whose sharing is nonetheless
+internally consistent because collection is also declared.
+
+\subsubsection{Health \& Fitness Applications}
+\label{subsubsec:health}
+Health \& Fitness similarly exhibits no mismatches and the highest ``Only
+Collected'' proportion (50.0\,\%), reflecting caution toward onward transfer of
+sensitive Special Category Data under GDPR Article 9. The collected-feature
+clustering is tight, with five distance outliers including
+\texttt{com.nike.plusgps} (17 types) and \texttt{com.lifemd.care} (16 types),
+the latter also a top shared-feature outlier (High cluster: $n=49$,
+$\bar{N}_{\text{collect}}=11.0$). The shared-feature pass generates 19 distance
+outliers, second only to Finance, and shows an extreme bimodal structure: a very
+large Low cluster of 148 apps ($\bar{N}_{\text{share}}=0.3$) contrasts sharply
+with a small High cluster of 15 apps ($\bar{N}_{\text{share}}=9.6$);
+\texttt{com.sleepmonitor.aio} (18 shared types) and \texttt{com.lifemd.care}
+(15 shared types) represent the most extreme disclosures.
+
+Figures~\ref{fig:heatcoll} and~\ref{fig:heatshare} present cross-category
+heatmaps of the percentage of applications collecting and sharing each data
+type, providing a consolidated view across all six categories.
+
+\begin{figure*}[tp!]
+ \centering
+ \includegraphics[width=0.86\textwidth]{figures/fig_heat_collect.png}
+ \caption{Cross-category comparison of commonly collected data types (\%).
+ Each cell is the percentage of applications in that category declaring
+ collection of the corresponding type.}
+ \label{fig:heatcoll}
+\end{figure*}
+
+\begin{figure*}[tp!]
+ \centering
+ \includegraphics[width=0.86\textwidth]{figures/fig_heat_share.png}
+ \caption{Cross-category comparison of commonly shared data types (\%). Each
+ cell is the percentage of applications in that category declaring sharing
+ of the corresponding type with third parties.}
+ \label{fig:heatshare}
+\end{figure*}
+
+% ---- SIX COLLECTED PCA PLOTS ----
+\clearpage
+\begin{figure*}[p]
+ \centering
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Communication_collected_pca.png}
+ \caption{Communication}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Gaming_collected_pca.png}
+ \caption{Gaming}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Shopping_collected_pca.png}
+ \caption{Shopping}
+ \end{subfigure}
+
+ \vspace{4pt}
+
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Dating_collected_pca.png}
+ \caption{Dating}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Finance_collected_pca.png}
+ \caption{Finance}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Health_Fitness_collected_pca.png}
+ \caption{Health \& Fitness}
+ \end{subfigure}
+
+ \caption{Per-category K-means ($k{=}3$) PCA scatter plots for
+ \textbf{collected-feature} binary vectors across all six app categories.
+ Each point represents one application. Cluster colours: teal = Low,
+ gold = Medium, deep purple = High (ordered by ascending mean collected
+ data-type count). Red open circles mark distance outliers (centroid distance
+ $>$ mean $+$ 1.7\,SD); the ten applications furthest from their centroid are
+ labelled with a truncated package name. PCA axis labels report the percentage
+ of variance explained by each principal component. (For readability the
+ source plots are rendered at enlarged axis-tick, axis-label, and point-label
+ font sizes.)}
+ \label{fig:pca_collected}
+\end{figure*}
+
+% ---- SIX SHARED PCA PLOTS ----
+\clearpage
+\begin{figure*}[p]
+ \centering
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Communication_shared_pca.png}
+ \caption{Communication}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Gaming_shared_pca.png}
+ \caption{Gaming}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Shopping_shared_pca.png}
+ \caption{Shopping}
+ \end{subfigure}
+
+ \vspace{4pt}
+
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Dating_shared_pca.png}
+ \caption{Dating}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Finance_shared_pca.png}
+ \caption{Finance}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.325\textwidth}
+ \includegraphics[width=\linewidth]{figures/Health_Fitness_shared_pca.png}
+ \caption{Health \& Fitness}
+ \end{subfigure}
+
+ \caption{Per-category K-means ($k{=}3$) PCA scatter plots for
+ \textbf{shared-feature} binary vectors across all six app categories.
+ Colour coding and outlier marking follow the same convention as
+ Figure~\ref{fig:pca_collected}: teal = Low, gold = Medium,
+ deep purple = High (ordered by ascending mean shared data-type count).
+ Red open circles mark distance outliers; the ten most extreme applications
+ per category are labelled. Finance and Health \& Fitness generate the
+ largest numbers of shared-feature distance outliers (21 and 19,
+ respectively), revealing a distinct high-disclosure subpopulation within
+ otherwise conservative categories.}
+ \label{fig:pca_shared}
+\end{figure*}
+
+% ---- BAR CHARTS (2x2) ----
+\clearpage
+\begin{figure*}[p]
+ \centering
+ \begin{subfigure}[b]{0.48\textwidth}
+ \includegraphics[width=\linewidth]{figures/fig_km3_bar_collected_sizes.png}
+ \caption{Cluster sizes --- Collected Features}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.48\textwidth}
+ \includegraphics[width=\linewidth]{figures/fig_km3_bar_shared_sizes.png}
+ \caption{Cluster sizes --- Shared Features}
+ \end{subfigure}
+
+ \vspace{6pt}
+
+ \begin{subfigure}[b]{0.48\textwidth}
+ \includegraphics[width=\linewidth]{figures/fig_km3_bar_collected_means.png}
+ \caption{Mean collected data types per cluster}
+ \end{subfigure}\hfill
+ \begin{subfigure}[b]{0.48\textwidth}
+ \includegraphics[width=\linewidth]{figures/fig_km3_bar_shared_means.png}
+ \caption{Mean shared data types per cluster}
+ \end{subfigure}
+
+ \caption{Grouped bar charts summarising the per-category K-means ($k{=}3$)
+ clustering results for collected features (left column) and shared features
+ (right column). Top row: number of applications assigned to each cluster
+ (Low / Medium / High). Bottom row: mean number of distinct data types per
+ cluster. Colours follow the PCA convention: teal = Low, gold = Medium,
+ deep purple = High. Notable patterns include Gaming's dominant Medium
+ cluster for collected features (108 apps), Health \& Fitness's dominant Low
+ cluster for shared features (148 apps), and Shopping's highest High-cluster
+ mean for shared data types (13.8).}
+ \label{fig:km3bars}
+\end{figure*}
+
+% =====================================================================
+\section{Result Analysis and Key Findings}
+\label{sec:results}
+% =====================================================================
+
+\subsection{Cross-Category Comparison and Summary of Key Results}
+\label{subsec:chisq}
+The per-category analysis of Section~\ref{subsec:percat} is consolidated here.
+The chi-square test of independence on the $6\times2$ contingency table of
+category against mismatch status yields $\chi^2 = 53.76$ with $\mathrm{df}=5$
+and $p = 2.34\times10^{-10}$, decisively rejecting the null hypothesis that the
+mismatch is independent of category. The associated effect size, Cram\'er's
+$V = 0.21$, indicates a moderate association. This establishes statistically
+that the mismatch tracks the regulatory and monetisation environment of a
+category rather than occurring uniformly at random across the ecosystem.
+
+Read together with Table~\ref{tab:km3summary}, three structural patterns
+emerge. First, the two categories with advertising-driven monetisation and
+pervasive third-party SDK integration---Gaming and Communication---carry the
+mismatch (10.5\,\% and 6.5\,\%), while the two most heavily regulated
+categories---Finance and Health \& Fitness---carry none. Second, the
+collected-feature clustering separates every category cleanly into three
+privacy-exposure tiers, and the rule-flagged mismatches occupy the Low tier in
+all four categories where they occur, confirming the rule geometrically without
+any threshold. Third, the shared-feature clustering reveals a distinct class of
+\emph{structurally extreme but internally consistent} disclosures---most
+prominently the 21 Finance and 19 Health \& Fitness shared-feature outliers---
+which the logical rule alone cannot surface, demonstrating that the clustering
+adds discriminative value beyond the rule.
+
+\subsection{Key Findings}
+\label{subsec:findings}
+\begin{itemize}
+ \item The ``Only Shared, No Collected'' mismatch is concentrated in Gaming
+ (10.5\,\%) and Communication (6.5\,\%), both heavily reliant on third-party
+ SDK integration, and is absent in Finance and Health \& Fitness. The
+ chi-square result ($p<10^{-9}$) establishes that this category dependence
+ is statistically significant.
+ \item Per-category K-means ($k{=}3$) provides threshold-free validation: in
+ every category with mismatches, all rule-flagged applications fall in the
+ lowest collected-feature cluster by construction, geometrically isolating
+ them from the bulk of the population without any percentile cut-off.
+ \item The same clustering reveals three clearly separable privacy-exposure
+ tiers (Low, Medium, High) within every category. Cluster sizes and mean
+ data-type counts (Figure~\ref{fig:km3bars}) confirm consistent tier
+ separation across all six domains. Distance-based outlier scoring identifies
+ between 0 and 21 applications per category--dimension combination that
+ deviate most sharply from their cluster centroid, providing a fine-grained
+ ranking of disclosure extremity independent of the global rule.
+ \item Finance generates the most shared-feature distance outliers (21),
+ despite zero logical mismatches, indicating a small high-disclosure
+ subgroup within Finance that discloses extensive third-party sharing which
+ is internally consistent (collection is also declared) but structurally
+ extreme relative to the category norm.
+ \item Health \& Fitness similarly generates 19 shared-feature distance
+ outliers, with \texttt{com.sleepmonitor.aio} sharing 18 distinct data
+ types---the highest sharing count in any health application---despite a
+ category-wide tendency toward cautious disclosure (Low cluster: 148 of 200
+ apps, $\bar{N}_{\text{share}}=0.3$).
+ \item Google's DSS definitions include a service-provider exemption, whereby
+ data transferred to a processor acting on the developer's behalf is not
+ labelled as sharing. Because advertising SDKs frequently operate as
+ independent data controllers rather than processors, this definitional
+ boundary coincides with the categories in which the mismatch is
+ concentrated; the present analysis reports the association and does not
+ assign a cause to any individual case.
+ \item The control-group audit found embedded tracking SDKs in 2 of 60
+ applications that declared zero data handling (a 3.3\,\% rate), establishing
+ a baseline for the residual false-negative rate of the static stage and
+ indicating that applications declaring zero handling are, as a group,
+ substantially more likely to match their static profile than the flagged
+ group.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion and Future Directions}
+\label{sec:conclusion}
+% =====================================================================
+
+This study analysed the logical relationship between collection and sharing
+declarations in the Data Safety Section across 1{,}200 Android applications
+spanning six categories. A formal rule isolated a structural impossibility---
+applications declaring third-party sharing while reporting zero collection---
+occurring in 3.42\,\% of the dataset overall and in 10.5\,\% of Gaming
+applications. The rule-based classification was validated without any arbitrary
+threshold: per-category K-means clustering ($k{=}3$) placed every rule-flagged
+mismatch in the lowest collected-feature tier by construction, and a chi-square
+test confirmed a statistically significant association between category and
+mismatch occurrence ($\chi^2 = 53.76$, $p<10^{-9}$). The same clustering
+decomposed each category's population into Low, Medium, and High privacy-exposure
+tiers for both collected and shared data. The collected-feature pass revealed
+that Dating and Shopping exhibit the highest High-cluster means
+($\bar{N}_{\text{collect}}=18.2$ and 18.0, respectively), while Gaming's
+High-cluster mean (11.1) is the lowest among categories with advertising-driven
+monetisation. The shared-feature pass demonstrated that Finance (21 outliers)
+and Health \& Fitness (19 outliers) produce the largest numbers of structural
+disclosure extremes despite generating no logical mismatches, revealing a class
+of disclosure risk invisible to rule-based analysis alone. Static SDK inspection
+using \texttt{apktool} decompilation and namespace matching associated the
+Gaming mismatches with the presence of advertising and analytics SDKs, and a
+control-group audit established a 3.3\,\% residual tracker-detection baseline.
+The findings are reported as structural disclosure inconsistencies that warrant
+review; the analysis does not attribute any individual mismatch to a particular
+cause.
+
+\subsection{Stakeholder Responsibilities and Informing Developers}
+\label{subsec:responsibility}
+The structural mismatch documented here is shaped by three parties, and the
+most effective remedies are specific to each. Separating these roles clarifies
+where a fix is cheapest to apply.
+
+\paragraph{SDK vendors.}
+Advertising and analytics SDK providers are the origin of many undeclared
+flows, because their libraries access identifiers automatically on
+initialisation~\cite{unity_ads_privacy,firebase_privacy}. Vendors can reduce the
+mismatch by publishing a machine-readable manifest of the data types their SDK
+accesses and the purposes for which it does so, in the exact DSS taxonomy, so
+that a developer can transcribe it directly. Vendors that operate as independent
+controllers should state so explicitly, removing the ambiguity that lets such
+transfers be filed under the service-provider exemption.
+
+\paragraph{Platform (Google Play).}
+The platform owns the form and is best placed to prevent the impossibility at
+submission time. Google could integrate an automated pre-submission check that
+applies Equation~\ref{eq:rule}---any form declaring sharing without
+collection is rejected or queried before publication---at negligible
+computational cost. The platform could additionally surface the per-category
+$k{=}3$ tiers to reviewers, flagging not only logical impossibilities but also
+disclosures that are structurally extreme relative to category norms, and could
+tighten the wording of the service-provider exemption so that controller-type
+SDKs are unambiguously reportable.
+
+\paragraph{Developers.}
+Developers remain responsible for the published label even for data their own
+code never touches. The rule of Equation~\ref{eq:rule} can serve as a
+lightweight self-audit before submission. Concretely, developers should:
+(1)~enumerate every third-party SDK integrated in the application and
+cross-reference each SDK's privacy documentation to identify data types accessed
+automatically on initialisation; (2)~ensure that every data type accessed or
+transmitted by an integrated SDK is declared in the DSS ``Data Collected''
+field, even when the developer does not directly access that data; and
+(3)~verify the subset condition $\texttt{sharedData}\subseteq\texttt{collectedData}$,
+since the structural impossibility targeted by Equation~\ref{eq:rule} is
+directly detectable by this check. Developer-facing studies indicate that
+practitioners want exactly this kind of concrete tooling and SDK-level
+guidance~\cite{gardner2022helping,li2022developers,khandelwal2024unpacking}, so
+a checklist of this form is likely to be adopted in practice.
+
+\paragraph{Limitations.}
+The analysis relies on self-reported disclosures and evaluates internal logical
+consistency rather than runtime behaviour; static SDK presence establishes
+capability, not confirmed transmission. The namespace-matching stage may miss
+SDKs in applications that apply ProGuard or R8 obfuscation, a detectability
+constraint whose residual effect is quantified by the control-group audit. The
+security-practice fields were populated for the Communication, Gaming, Shopping,
+and Dating datasets but not for Finance and Health \& Fitness in this snapshot,
+so cross-category security comparison is limited to the four categories with
+complete data.
+
+\paragraph{Future work.}
+Future research should extend dynamic network-traffic analysis to confirm
+runtime transmission of data by linked SDKs, pair the present measurement with a
+structured developer survey to relate disclosure patterns to reported labelling
+practice~\cite{li2022developers,gardner2022helping}, broaden coverage to
+vulnerable populations such as children's applications~\cite{alomar2025effect},
+and compare Android and iOS disclosures to assess cross-ecosystem
+consistency~\cite{alqarni2023comparing,lin2024data}.
+
+% =====================================================================
+\section*{Declaration}
+\begin{description}
+ \item[Ethics approval and consent to participate:] Not applicable.
+ \item[Competing interests:] The authors declare no competing financial
+ interests or personal relationships that could have influenced this work.
+ \item[Authors' contributions:] \textit{Priyanshu Dwivedi:} Conceptualisation,
+ Investigation, Methodology, Data Extraction and Analysis, Software
+ Implementation, Manuscript Preparation. \textit{Ashish Kumar Sahu:}
+ Guidance, Problem Formulation, Validation, Critical Review and Editing,
+ Supervision. \textit{Shweta Bhandari:} Co-Guidance, Data Extraction, Review
+ and Analysis, Supervision.
+ \item[Data availability:] The dataset is available via the project's GitHub
+ repository: \url{https://github.com/priyanshu098/Dataset---Anomaly-Detection-in-Android-App-Data-Safety-Section-Practices-A-Multi-Category-Analysis}.
+\end{description}
+
+% =====================================================================
+\begin{thebibliography}{40}
+
+\bibitem{haddadi2024sdk}
+H. Haddadi, et al., The hidden cost of free apps: SDKs and user privacy,
+Proceedings of the IEEE 10 (2024).
+
+\bibitem{gdpr2016}
+European Parliament and Council, Regulation (EU) 2016/679 (General Data
+Protection Regulation), \url{https://eur-lex.europa.eu/eli/reg/2016/679/oj}
+(May 2016).
+
+\bibitem{ccpa2018}
+State of California, California Consumer Privacy Act of 2018 (CCPA), Cal. Civ.
+Code 1798.100 (2018).
+
+\bibitem{dpdpact2023}
+Ministry of Law and Justice, Govt. of India, The Digital Personal Data
+Protection Act, 2023, Act No. 22 of 2023 (Aug 2023).
+
+\bibitem{google2022datasafety}
+Google, Google Play Data Safety Section: Developer Guide,
+\url{https://support.google.com/googleplay/android-developer/answer/10787469}
+(2022).
+
+\bibitem{acquisti2024economics}
+A. Acquisti, et al., The economics of privacy labels: Signaling mechanisms in
+mobile markets, in: Workshop on the Economics of Information Security (WEIS),
+2024.
+
+\bibitem{ASEW2024}
+ASEW '24: Proceedings of the 39th IEEE/ACM International Conference on Automated
+Software Engineering Workshops, ACM, New York, NY, USA, 2024.
+
+\bibitem{mozilla2023}
+Mozilla Foundation, Privacy Not Included: Mozilla's audit of app privacy labels,
+\url{https://foundation.mozilla.org/en/privacynotincluded/articles/data-safety-labels-are-often-false/}
+(2023).
+
+\bibitem{rodriguez2024sharing}
+D. Rodriguez, J. M. Del Alamo, C. Fernandez-Aller, N. Sadeh, Sharing is not
+always caring: Delving into personal data transfer compliance in Android apps,
+IEEE Access 12 (2024) 5256--5269.
+
+\bibitem{binns2024compliance}
+R. Binns, K. Kollnig, Compliance by design? A longitudinal study of app privacy
+labels, ACM Transactions on Privacy and Security 27 (2) (2024).
+
+\bibitem{surma2024privacy}
+B. Surma, et al., Privacy policies and data safety labels of mobile apps: A
+comparative analysis, Information 15 (3) (2024) 150.
+
+\bibitem{razaghpanah2024do}
+A. Razaghpanah, et al., Do Android app developers accurately report collection
+of privacy-related data?, in: Proc. USENIX Security Symposium, 2024.
+
+\bibitem{huckvale2019assessment}
+K. Huckvale, J. Torous, M. E. Larsen, Assessment of the data sharing and privacy
+practices of smartphone apps for depression and smoking cessation, JAMA Network
+Open 2 (4) (2019) e192542.
+
+\bibitem{khandelwal2024unpacking}
+R. Khandelwal, A. Nayak, P. Chung, K. Fawaz, Unpacking privacy labels: A
+measurement and developer perspective on Google's Data Safety Section, in: Proc.
+33rd USENIX Security Symposium, 2024, pp. 2831--2848.
+
+\bibitem{zhang2024transparency}
+L. Zhang, C. Wilson, The transparency paradox: When more disclosure leads to
+less understanding, in: Proc. 33rd USENIX Security Symposium, 2024.
+
+\bibitem{pascual2024hunter}
+H. Pascual, J. M. Del Alamo, D. Rodriguez, J. C. Duenas, Hunter: Tracing anycast
+communications to uncover cross-border personal data transfers, Computers \&
+Security 141 (2024) 103823.
+
+\bibitem{apple2020privacy}
+Apple Inc., App Privacy Report: Apple's privacy nutrition labels,
+\url{https://developer.apple.com/app-store/app-privacy-details/} (2020).
+
+\bibitem{washingtonpost2021}
+Washington Post, Apple's app privacy labels are inaccurate or misleading,
+\url{https://www.washingtonpost.com/technology/2021/01/29/apple-privacy-labels}
+(2021).
+
+\bibitem{li2023automated}
+S. Li, H. Wang, Y. Liu, F. Zhang, Automated detection of privacy policy
+contradictions in Android apps, Computers \& Security 125 (2023) 103045.
+
+\bibitem{spreitzer2018scandroid}
+R. Spreitzer, G. Palfinger, S. Mangard, SCAnDroid: Automated side-channel
+analysis of Android APIs, Computers \& Security 77 (2018) 226--261.
+
+\bibitem{chen2024droidleak}
+X. Chen, Y. Zhang, D. Wu, DroidLeak: A comprehensive analysis of privacy leaks
+in Android using deep learning, Computers \& Security 136 (2024) 103562.
+
+\bibitem{alomar2025effect}
+N. Alomar, J. Reardon, A. Girish, N. Vallina-Rodriguez, S. Egelman, The effect
+of platform policies on app privacy compliance: A study of child-directed apps,
+Proceedings on Privacy Enhancing Technologies 2025 (3) (2025) 170--191.
+
+\bibitem{rodriguez2025privacy}
+D. Rodriguez, J. A. Calandrino, J. M. Del Alamo, N. Sadeh, Privacy settings of
+third-party libraries in Android apps: A study of Facebook SDKs, Proceedings on
+Privacy Enhancing Technologies 2025 (2) (2025) 1--20.
+
+\bibitem{gardner2022helping}
+J. Gardner, Y. Feng, K. Reiman, Z. Lin, A. Jain, N. Sadeh, Helping mobile
+application developers create accurate privacy labels, in: Proc. 2022 IEEE
+European Symposium on Security and Privacy Workshops (EuroS\&PW), 2022, pp.
+250--257.
+
+\bibitem{li2022developers}
+T. Li, E. Louie, L. Dabbish, J. I. Hong, How developers talk about personal
+data and what it means for user privacy: A case study of a developer forum on
+Reddit, Proceedings of the ACM on Human-Computer Interaction 4 (CSCW3) (2021)
+1--28.
+
+\bibitem{meng2024assessing}
+M. H. Meng, et al., Assessing privacy compliance of Android third-party SDKs,
+\url{https://arxiv.org/abs/2409.10411} (2024).
+
+\bibitem{zimmeck2017automated}
+S. Zimmeck, et al., Automated analysis of privacy requirements for mobile apps,
+in: Proc. Network and Distributed System Security Symposium (NDSS), 2017.
+
+\bibitem{abusitta2021survey}
+A. Abusitta, M. Q. Li, B. C. Fung, Malware classification and composition
+analysis: A survey of recent developments, Journal of Information Security and
+Applications 59 (2021) 102828.
+
+\bibitem{dpcwhatsapp2023}
+Irish Data Protection Commission, Conclusion of inquiry into WhatsApp (press
+release), \url{https://www.dataprotection.ie/en/news-media/press-releases} (Jan
+2023).
+
+\bibitem{datatilsynetgrindr2021}
+Norwegian Data Protection Authority, A fine of 65 million NOK against Grindr LLC
+(press release), \url{https://www.datatilsynet.no/en/} (Dec 2021).
+
+\bibitem{guaman2023automated}
+D. S. Guaman, D. Rodriguez, J. M. Del Alamo, J. M. Such, Automated GDPR
+compliance assessment for cross-border personal data transfers in Android
+applications, Computers \& Security 130 (2023) 103262.
+
+\bibitem{lin2024data}
+Y. Lin, J. Juneja, E. Birrell, L. F. Cranor, Data Safety vs. app privacy:
+Comparing the usability of Android and iOS privacy labels, Proceedings on
+Privacy Enhancing Technologies 2024 (2) (2024) 182--210.
+
+\bibitem{deep2020understanding}
+S. Deep, et al., Understanding Android privacy labels, in: Symposium on Usable
+Privacy and Security, 2020.
+
+\bibitem{soi2024explainability}
+D. Soi, et al., Enhancing Android malware detection explainability through
+function call graph APIs, Journal of Information Security and Applications 80
+(2024) 103691.
+
+\bibitem{unity_ads_privacy}
+Unity Technologies, Unity game player and app user privacy policy,
+\url{https://unity.com/legal/game-player-and-app-user-privacy-policy}, accessed
+May 2026.
+
+\bibitem{firebase_privacy}
+Google LLC, Firebase privacy and security documentation,
+\url{https://firebase.google.com/support/privacy}, accessed May 2026.
+
+\bibitem{baalous2025detecting}
+R. Baalous, A. Althobaiti, D. Alyoubi, R. Alzahrani, M. Aljohani, Detecting the
+inconsistency between Android apps' data collection and Google Play's Data
+Safety using static analysis, Cybernetics and Information Technologies 25 (1)
+(2025) 1--12.
+
+\bibitem{alqarni2023comparing}
+A. Alqarni, S. Chiasson, J. Thorpe, Comparing privacy labels of applications in
+Android and iOS, in: Proc. ACM SIGCOMM Workshop on Emerging Multimedia Systems,
+2023, pp. 1--7.
+
+\end{thebibliography}
+
+\end{document}
